@@ -1,4 +1,4 @@
-name: Unzip and Build Silent Town Mod
+name: Unpack & Build Low-Poly BedWars (NeoForge 1.21.1)
 
 on:
   push:
@@ -13,45 +13,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and unzip archive
+      - name: Unpack ZIP archive
         run: |
-          ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Ошибка: .zip архив не найден в корне репозитория!"
-            exit 1
+          mkdir -p mod_build
+          if [ -f "lowpoly-bedwars-neoforge-1.21.1.zip" ]; then
+            unzip -o "lowpoly-bedwars-neoforge-1.21.1.zip" -d mod_build
+          else
+            ZIP_FILE=$(ls *.zip | head -n 1)
+            echo "Found archive: $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -d mod_build
           fi
-          echo "Распаковка архива: $ZIP_FILE"
-          rm -rf work_build
-          mkdir -p work_build
-          unzip -q -o "$ZIP_FILE" -d work_build
-
-          BUILD_FILE=$(find work_build -name "build.gradle" -print -quit)
-          if [ -z "$BUILD_FILE" ]; then
-            echo "Ошибка: файл build.gradle не найден внутри архива!"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$BUILD_FILE")
-          echo "Папка проекта: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Convert WAV audio to OGG Vorbis
-        run: |
-          if [ -d "$PROJECT_DIR/audio_src" ]; then
-            if ! command -v ffmpeg >/dev/null 2>&1; then
-              sudo apt-get update
-              sudo apt-get install -y ffmpeg
-            fi
-            mkdir -p "$PROJECT_DIR/src/main/resources/assets/silenttown/sounds"
-            for f in "$PROJECT_DIR"/audio_src/*.wav; do
-              [ -e "$f" ] || continue
-              base=$(basename "$f" .wav)
-              ffmpeg -y -loglevel error -i "$f" -c:a libvorbis -q:a 4 \
-                "$PROJECT_DIR/src/main/resources/assets/silenttown/sounds/${base}.ogg"
-            done
-            echo "Сконвертированные звуки:"
-            ls -lh "$PROJECT_DIR/src/main/resources/assets/silenttown/sounds/"
-          fi
+          ls -la mod_build
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -59,18 +31,17 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Setup Gradle
+      - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Mod JAR
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Compile Mod to JAR
+        working-directory: mod_build
         run: gradle build --no-daemon --stacktrace
 
-      - name: Upload compiled JAR
+      - name: Upload Compiled JAR
         uses: actions/upload-artifact@v4
         with:
-          name: silenttown-1.21.1-neoforge-jar
-          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
-          if-no-files-found: error
+          name: lowpolybedwars-1.21.1-neoforge
+          path: mod_build/build/libs/*.jar
