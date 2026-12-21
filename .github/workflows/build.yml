@@ -1,8 +1,7 @@
-name: Unpack & Build Low-Poly BedWars 3D (NeoForge 1.21.1)
+name: Build All Mods from ZIPs
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -13,34 +12,76 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unpack ZIP archive
-        run: |
-          mkdir -p mod_build
-          if [ -f "lowpoly-bedwars-3d-neoforge-1.21.1.zip" ]; then
-            unzip -o "lowpoly-bedwars-3d-neoforge-1.21.1.zip" -d mod_build
-          else
-            ZIP_FILE=$(ls *.zip | head -n 1)
-            echo "Found archive: $ZIP_FILE"
-            unzip -o "$ZIP_FILE" -d mod_build
-          fi
-
-      - name: Set up JDK 21
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Gradle 8.10.2
+      - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
-      - name: Compile Mod to JAR
-        working-directory: mod_build
-        run: gradle build --no-daemon --stacktrace
+      - name: Unpack ZIPs and Compile JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
 
-      - name: Upload Compiled JAR
+          mkdir -p out_jars
+          zips=( *.zip )
+
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "ERROR: В корне репозитория не найдено ни одного .zip архива!"
+            exit 1
+          fi
+
+          idx=0
+          for zip in "${zips[@]}"; do
+            idx=$((idx + 1))
+            workdir="mod_build_${idx}"
+
+            echo "=========================================="
+            echo "[$idx/${#zips[@]}] Распаковка и сборка: $zip"
+            echo "=========================================="
+
+            rm -rf "$workdir"
+            mkdir -p "$workdir"
+            unzip -q "$zip" -d "$workdir"
+
+            gradle_file=$(find "$workdir" -maxdepth 3 -name "build.gradle" -o -name "build.gradle.kts" | head -n 1)
+            if [ -z "$gradle_file" ]; then
+              echo "ERROR: В архиве $zip не найден build.gradle!"
+              exit 1
+            fi
+
+            mod_dir=$(dirname "$gradle_file")
+            echo "Папка проекта: $mod_dir"
+
+            (
+              cd "$mod_dir"
+              if [ -f "./gradlew" ]; then
+                chmod +x ./gradlew
+                ./gradlew build --no-daemon
+              else
+                gradle build --no-daemon
+              fi
+            )
+
+            find "$mod_dir/build/libs" -maxdepth 1 -type f -name "*.jar" \
+              ! -name "*-sources.jar" \
+              ! -name "*-javadoc.jar" \
+              -exec cp -v {} out_jars/ \;
+          done
+
+          echo "=========================================="
+          echo "Готовые JAR-файлы:"
+          ls -lh out_jars/
+
+      - name: Upload Compiled JARs
         uses: actions/upload-artifact@v4
         with:
-          name: lowpolybedwars-3d-1.21.1-neoforge
-          path: mod_build/build/libs/*.jar
+          name: compiled-mods-jars
+          path: out_jars/*.jar
+          if-no-files-found: error
